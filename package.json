@@ -13,7 +13,10 @@
     "backend": "cd backend && npm run dev",
     "backend:start": "cd backend && npm start",
     "install:all": "npm install && cd backend && npm install",
-    "convert-bibles": "node src/js/convert-bibles.js"
+    "convert-bibles": "node src/js/convert-bibles.js",
+    "normalize-bibles": "node scripts/normalize-bibles.js",
+    "fetch-ylt": "node scripts/fetch-ylt.js",
+    "verify-bibles": "node scripts/verify-bibles.js"
   },
   "keywords": [
     "bible",

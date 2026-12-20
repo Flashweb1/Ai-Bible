@@ -1,0 +1,9 @@
+public/bibles/niv
+public/bibles/nkjv
+public/bibles/nlt
+public/bibles/net
+public/bibles/amp
+public/bibles/msg
+src/Bible-xml
+backend/node_modules
+.env

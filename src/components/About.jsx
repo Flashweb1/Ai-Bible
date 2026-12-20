@@ -116,13 +116,23 @@ export default function About({ user, setTab }) {
             <span className="lbl">Privacy Policy</span>
             <h2 style={{ fontFamily: "'Playfair Display', serif", fontSize: '18px', color: 'var(--prime)', marginBottom: '10px' }}>Your Data Belongs to You</h2>
             <p style={{ marginBottom: '12px' }}>
-              We value your spiritual privacy. All your notes, highlighted verses, prayers, and devotionals are saved locally in your browser's LocalStorage.
+              We value your spiritual privacy. Your notes, highlighted verses, prayers, and devotionals are saved locally in your browser's storage by default.
             </p>
             <p style={{ marginBottom: '12px' }}>
-              <strong>Cloud Sync:</strong> If you sign in, your data is securely synced with Google Firebase Firestore to let you access it across multiple devices. We do not sell, share, or analyze your personal study data.
+              <strong>Accounts &amp; Cloud Sync:</strong> If you sign in (Google Sign-In / Firebase Authentication), your email, display name, and your study data — including your Scholar chat history — are stored in Google Firebase (Firestore) so you can use them across devices. Only you can read your own data. We do not sell your data or use it for advertising.
             </p>
-            <p>
-              <strong>AI Queries:</strong> Questions asked to The Scholar are processed securely by our AI endpoints. No personal identifier information is sent to third-party AI models.
+            <p style={{ marginBottom: '12px' }}>
+              <strong>AI Queries:</strong> The questions you type to The Scholar (and the verse context attached to them) are sent to third-party AI providers — Google (Gemini) and OpenRouter and the model companies it routes to — to generate answers. Please do not include sensitive personal information in your questions. Your name and email are not sent with them.
+            </p>
+            <p style={{ marginBottom: '12px' }}>
+              <strong>Notifications:</strong> If you enable daily verse reminders, a device push token is stored so we can send them. You can turn this off at any time.
+            </p>
+            <p style={{ marginBottom: '12px' }}>
+              <strong>Deleting your data:</strong> Clear your browser storage to remove local data. To delete cloud data or your account, contact us through the Feedback form.
+            </p>
+            <span className="lbl" style={{ marginTop: '16px', display: 'block' }}>Bible Text Licensing</span>
+            <p style={{ fontSize: '13px', color: 'var(--muted)' }}>
+              Scripture is from the King James Version (public domain), the American Standard Version (public domain), the World English Bible (public domain), and Young's Literal Translation (public domain). AI-generated commentary can contain mistakes — always compare it with Scripture.
             </p>
           </div>
         );

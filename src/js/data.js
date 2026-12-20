@@ -92,16 +92,9 @@ export const MEMORY_VERSES = [
 
 export const QUICK_BOOKS = ["Psalms", "John", "Matthew", "Proverbs", "Romans", "Genesis"];
 
+// Only public-domain translations ship. Do NOT re-add NIV/NKJV/NLT/NET/AMP/MSG/ESV/NASB without a publisher license.
 export const TRANSLATIONS = {
   kjv: "KJV (King James)",
-  niv: "NIV (New International)",
-  esv: "ESV (English Standard)",
-  nkjv: "NKJV (New King James)",
-  nlt: "NLT (New Living Translation)",
-  nasb: "NASB (New American Standard)",
-  net: "NET (New English)",
-  amp: "AMP (Amplified)",
-  msg: "MSG (The Message)",
   web: "WEB (World English)",
   asv: "ASV (American Standard)",
   ylt: "YLT (Young's Literal)",

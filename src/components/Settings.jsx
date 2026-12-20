@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { loadPreferences, savePreferences, applyPreferences } from '../js/preferences.js';
 import { TRANSLATIONS } from '../js/data.js';
+import OfflineBibles from './OfflineBibles.jsx';
 import { usePageTitle } from '../hooks/usePageTitle.js';
 
 const FONT_FAMILIES = [
@@ -203,6 +204,8 @@ export default function Settings({ isDark, setIsDark, setTab }) {
           ))}
         </div>
       </div>
+
+      <OfflineBibles />
 
       <div className="setting-group">
         <div className="section-title">Visible Translations</div>

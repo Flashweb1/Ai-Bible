@@ -79,20 +79,18 @@ const allowedOrigins = [
     ...splitOrigins(process.env.ALLOWED_ORIGINS),
     ...splitOrigins(process.env.VITE_API_URL),
     ...splitOrigins(process.env.FRONTEND_URL),
-    'http://localhost:5173',
-    'http://localhost:3001',
-    'https://localhost:5173',
-    'https://localhost:3001',
-  ]),
+    ...(process.env.VERCEL_PROJECT_PRODUCTION_URL ? [`https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}`] : []),
+  ].map(o => o.replace(/\/+$/, ''))),
 ];
+const isProd = process.env.NODE_ENV === 'production' || !!process.env.VERCEL;
 
 app.use(cors({
   origin(origin, callback) {
     if (!origin) return callback(null, true);
 
+    // Explicit allowlist only (SITE_URL / ALLOWED_ORIGINS). Localhost is dev-only.
     const isAllowed = allowedOrigins.includes(origin)
-      || /(?:\.netlify\.app|\.vercel\.app)$/i.test(origin)
-      || /^https?:\/\/localhost(?::\d+)?$/i.test(origin);
+      || (!isProd && /^https?:\/\/localhost(?::\d+)?$/i.test(origin));
 
     if (isAllowed) {
       return callback(null, true);
@@ -300,32 +298,52 @@ app.get('/api/health', (req, res) => {
   res.json({ status: 'ok', engine: providerClients.map(p => p.name).join(', ') || 'None' });
 });
 
-app.post('/api/notifications/register', async (req, res) => {
-  const { token } = req.body;
-  if (!token) return res.status(400).json({ error: 'Token required' });
+const notifLimiter = rateLimit({
+  windowMs: 60 * 1000,
+  max: 10,
+  message: { error: 'Too many requests.' },
+  standardHeaders: true,
+  legacyHeaders: false,
+});
+
+// FCM tokens are long URL-safe strings; reject anything else before it reaches Firestore.
+const isValidFcmToken = (t) => typeof t === 'string' && t.length >= 100 && t.length <= 4096 && /^[A-Za-z0-9_:\-]+$/.test(t);
+
+app.post('/api/notifications/register', notifLimiter, async (req, res) => {
+  const { token } = req.body || {};
+  if (!isValidFcmToken(token)) return res.status(400).json({ error: 'Valid token required' });
 
   const ok = await registerToken(token);
   res.status(ok ? 200 : 500).json({ ok });
 });
 
-app.post('/api/notifications/unregister', async (req, res) => {
-  const { token } = req.body;
-  if (token) await unregisterToken(token);
+app.post('/api/notifications/unregister', notifLimiter, async (req, res) => {
+  const { token } = req.body || {};
+  if (isValidFcmToken(token)) await unregisterToken(token);
   res.json({ ok: true });
 });
 
-// Schedule daily verse push at 8:00 AM every day
-if (fbInit) {
-  cron.schedule('0 8 * * *', () => {
-    console.log('[Cron] Sending daily verse...');
-    sendDailyVerse();
-  });
-  console.log('[Cron] Daily verse notification scheduled for 8:00 AM.');
-}
+// Serverless trigger for the daily verse (Vercel Cron sends "Authorization: Bearer $CRON_SECRET").
+app.get('/api/cron/daily-verse', async (req, res) => {
+  const secret = process.env.CRON_SECRET;
+  if (!secret || req.get('authorization') !== `Bearer ${secret}`) {
+    return res.status(401).json({ error: 'Unauthorized' });
+  }
+  await sendDailyVerse();
+  res.json({ ok: true });
+});
 
 // Only start the server when run directly (not as a serverless function)
 const isMainModule = process.argv[1]?.replace(/\\/g, '/')?.includes('server.js');
 if (isMainModule) {
+  // Long-running host only: in-process 8:00 AM schedule (serverless uses /api/cron/daily-verse).
+  if (fbInit) {
+    cron.schedule('0 8 * * *', () => {
+      console.log('[Cron] Sending daily verse...');
+      sendDailyVerse();
+    });
+    console.log('[Cron] Daily verse notification scheduled for 8:00 AM.');
+  }
   app.listen(PORT, () => {
     console.log(`Scripturai Backend Running on port ${PORT}.`);
     console.log(`AI Providers: ${providerClients.map(p => p.name).join(', ') || 'None'}`);

@@ -21,3 +21,12 @@ src/Bible-xml/
 nul
 # Kimi project memory
 .kimi-memory/
+.freebuff/
+
+# Copyrighted translations — never commit or deploy without a publisher license
+public/bibles/niv/
+public/bibles/nkjv/
+public/bibles/nlt/
+public/bibles/net/
+public/bibles/amp/
+public/bibles/msg/

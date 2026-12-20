@@ -1,6 +1,7 @@
-import { BOOKS } from './data.js';
+import { BOOKS, TRANSLATIONS } from './data.js';
 
 const cache = new Map();
+export const BIBLE_CACHE = 'scripturai-bibles-v3';
 
 const HAO_TID = {
   kjv: 'KJV',
@@ -33,7 +34,19 @@ function cleanText(text) {
 }
 
 function getLocal(key) {
-  try { const v = localStorage.getItem('sc-v:' + key); return v ? JSON.parse(v) : null } catch { return null }
+  try {
+    const raw = localStorage.getItem('sc-v:' + key);
+    if (!raw) return null;
+    const data = JSON.parse(raw.replace(/^\uFEFF/, ''));
+    const verses = normalizeVerses(data);
+    if (!verses.length || isPlaceholder(verses)) {
+      localStorage.removeItem('sc-v:' + key);
+      return null;
+    }
+    return { verses, source: Array.isArray(data) ? 'cached' : (data.source || 'cached') };
+  } catch {
+    return null;
+  }
 }
 function setLocal(key, data) {
   try {
@@ -43,11 +56,50 @@ function setLocal(key, data) {
   }
 }
 
+/**
+ * Normalize any chapter payload into a clean, canonically ordered verse list.
+ * Accepts a raw array or an object with a `verses` array.
+ */
+export function normalizeVerses(input) {
+  const list = Array.isArray(input) ? input : input?.verses;
+  if (!Array.isArray(list)) return [];
+  return list
+    .filter((v) => v && String(v.text ?? '').trim())
+    .map((v) => ({ verse: Number(v.verse), text: String(v.text).trim() }))
+    .filter((v) => Number.isFinite(v.verse))
+    .sort((a, b) => a.verse - b.verse);
+}
+
+/**
+ * Some remote sources respond with HTTP 200 and a chapter-sized payload that
+ * is not scripture at all (e.g. Bolls Life's notice for licensed translations).
+ * Detect those so they are never shown or cached as Bible text.
+ */
+export function isPlaceholder(verses) {
+  if (!verses.length) return true;
+  const texts = verses.map((v) => v.text.trim());
+  const joined = texts.join(' ');
+  if (/prohibited me from using/i.test(joined) ||
+      /bolls\.life is developed/i.test(joined) ||
+      /choose truly free translations/i.test(joined)) {
+    return true;
+  }
+  // A real chapter never has the exact same text for every single verse.
+  return texts.length >= 3 && texts.every((t) => t === texts[0]);
+}
+
+/** Parse a chapter file, tolerating a UTF-8 BOM written by older tooling. */
+export function parseChapterJSON(text) {
+  const clean = text.charCodeAt(0) === 0xfeff ? text.slice(1) : text;
+  return normalizeVerses(JSON.parse(clean));
+}
+
+
 /** Cache a URL + Response in the Service Worker's BIBLE_CACHE */
 async function cacheInSW(url, response) {
   try {
     if ('caches' in window) {
-      const cache = await caches.open('scripturai-bibles-v1');
+      const cache = await caches.open(BIBLE_CACHE);
       await cache.put(url, response);
     }
   } catch (e) {
@@ -60,7 +112,17 @@ async function cacheInSW(url, response) {
   }
 }
 
-async function fetchJSON(url, ms = 3000) {
+/** Drop a chapter from the SW cache so a bad payload is never served again. */
+async function removeFromSW(url) {
+  try {
+    if ('caches' in window) {
+      const cache = await caches.open(BIBLE_CACHE);
+      await cache.delete(url);
+    }
+  } catch {}
+}
+
+async function fetchJSON(url, ms = 8000) {
   const ac = new AbortController();
   const timer = setTimeout(() => ac.abort(), ms);
   try {
@@ -85,9 +147,8 @@ export async function getChapter(bookNum, chapter, translation) {
 
   const local = getLocal(cacheKey);
   if (local) {
-    const normalized = Array.isArray(local) ? { verses: local, source: 'cached' } : local;
-    cache.set(cacheKey, normalized);
-    return normalized;
+    cache.set(cacheKey, local);
+    return local;
   }
 
   const tid = HAO_TID[tKey];
@@ -95,21 +156,33 @@ export async function getChapter(bookNum, chapter, translation) {
   const localUrl = `${baseUrl}bibles/${tKey}/${book.ab3.toLowerCase()}/${chapter}.json`;
 
   // ── Step 1: Always try the local file first (works offline, fastest) ────────
+  const localController = new AbortController();
+  const localTimer = setTimeout(() => localController.abort(), 3000);
   try {
-    const response = await fetch(localUrl, { signal: AbortSignal.timeout(3000) });
+    const response = await fetch(localUrl, { signal: localController.signal });
     if (response.ok) {
       const clone = response.clone();
-      const verses = await response.json();
-      if (Array.isArray(verses) && verses.length) {
+      let verses = [];
+      try {
+        verses = parseChapterJSON(await response.text());
+      } catch {
+        verses = [];
+      }
+      if (verses.length && !isPlaceholder(verses)) {
         const result = { verses, source: 'local file' };
         cache.set(cacheKey, result);
         setLocal(cacheKey, result);
         cacheInSW(localUrl, clone);
         return result;
       }
+      // A cached/invalid local payload would otherwise be served forever by
+      // the service worker's cache-first strategy.
+      await removeFromSW(localUrl);
     }
   } catch {
     // local file not available for this translation — fall through to network
+  } finally {
+    clearTimeout(localTimer);
   }
 
   // ── Step 2: No local file — require network ──────────────────────────────────
@@ -125,35 +198,44 @@ export async function getChapter(bookNum, chapter, translation) {
     race.push(
       fetchJSON(`https://bolls.life/get-text/${tid}/${book.num}/${chapter}/`)
         .then(d => {
-          if (!Array.isArray(d) || !d.length) throw new Error("Invalid Bolls response");
-          return { verses: d.map(v => ({ verse: v.verse, text: cleanText(v.text) })), source: 'Bolls Life' };
+          const verses = normalizeVerses(
+            Array.isArray(d) ? d.map(v => ({ verse: v.verse, text: cleanText(v.text) })) : []
+          );
+          if (isPlaceholder(verses)) throw new Error("Invalid Bolls response");
+          return { verses, source: 'Bolls Life' };
         })
     );
   }
 
   race.push(
-    fetchJSON(`https://bible-api.com/${book.ab.replace(/\+/g, ' ')}+${chapter}?translation=${translation}`)
+    fetchJSON(`https://bible-api.com/${book.ab.replace(/\+/g, ' ')}+${chapter}?translation=${tKey}`)
       .then(d => {
-        const verses = (d?.verses || []).map(v => ({ verse: v.verse, text: cleanText(v.text) }));
-        if (!verses.length) throw new Error("Empty verses");
+        const verses = normalizeVerses((d?.verses || []).map(v => ({ verse: v.verse, text: cleanText(v.text) })));
+        if (isPlaceholder(verses)) throw new Error("Empty verses");
         return { verses, source: 'Bible API' };
       })
   );
 
   race.push(
-    fetchJSON(`https://getbible.net/v2/${translation}/${book.num}/${chapter}.json`)
+    fetchJSON(`https://api.getbible.net/v2/${tKey}/${book.num}/${chapter}.json`)
       .then(d => {
-        const verses = Object.values(d?.verses || {}).map(v => ({ verse: v.verse, text: cleanText(v.text) }));
-        if (!verses.length) throw new Error("Empty verses");
+        const verses = normalizeVerses(
+          Object.values(d?.verses || {}).map(v => ({ verse: v.verse, text: cleanText(v.text) }))
+        );
+        if (isPlaceholder(verses)) throw new Error("Empty verses");
         return { verses, source: 'GetBible' };
       })
   );
 
   const winner = await Promise.any(race).catch(() => {
-    throw new Error(`All Bible sources failed for ${book.n} ${chapter}`);
+    const label = TRANSLATIONS[tKey] || translation.toUpperCase();
+    throw new Error(`${label} is not available for ${book.n} ${chapter}. Try another translation.`);
   });
 
-  const normalizedWinner = Array.isArray(winner) ? { verses: winner, source: 'unknown' } : winner;
+  const normalizedWinner = {
+    verses: normalizeVerses(winner),
+    source: winner.source || 'unknown'
+  };
   cache.set(cacheKey, normalizedWinner);
   setLocal(cacheKey, normalizedWinner);
   // Cache in SW for offline use

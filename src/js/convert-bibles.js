@@ -140,8 +140,12 @@ async function convertBibleXMLtoJSON() {
           }
           const chapterFileName = `${chapterNum}.json`;
           const chapterFilePath = path.join(bookOutputDir, chapterFileName);
+          // Keep output deterministic: ordered verses, no blanks, no BOM.
+          const orderedVerses = verses
+            .filter(v => v.verse != null && String(v.text || '').trim())
+            .sort((a, b) => a.verse - b.verse);
           try {
-            fs.writeFileSync(chapterFilePath, JSON.stringify(verses, null, 2), 'utf8');
+            fs.writeFileSync(chapterFilePath, JSON.stringify(orderedVerses, null, 2) + '\n', 'utf8');
           } catch (writeErr) {
             console.error(`  Error writing chapter ${chapterNum} to ${chapterFileName}:`, writeErr.message);
             throw writeErr;

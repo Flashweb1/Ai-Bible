@@ -1,6 +1,6 @@
 // ─── Cache Names ─────────────────────────────────────────────────────────────
-const SHELL_CACHE   = 'scripturai-shell-v3';
-const BIBLE_CACHE   = 'scripturai-bibles-v1';
+const SHELL_CACHE   = 'scripturai-shell-v4';
+const BIBLE_CACHE   = 'scripturai-bibles-v3';
 const FONT_CACHE    = 'scripturai-fonts-v1';
 const DYNAMIC_CACHE = 'scripturai-dynamic-v3';
 
@@ -21,7 +21,18 @@ const APP_SHELL = [
 self.addEventListener('install', (event) => {
   event.waitUntil(
     caches.open(SHELL_CACHE)
-      .then((cache) => cache.addAll(APP_SHELL))
+      .then(async (cache) => {
+        await cache.addAll(APP_SHELL);
+        // Precache every hashed JS/CSS file (list generated at build time) so the
+        // very first install works offline. Best-effort: dev has no manifest.
+        try {
+          const res = await fetch('/asset-manifest.json', { cache: 'no-store' });
+          if (res.ok && (res.headers.get('content-type') || '').includes('json')) {
+            const files = await res.json();
+            await Promise.all(files.map((f) => cache.add(f).catch(() => {})));
+          }
+        } catch {}
+      })
       .then(() => self.skipWaiting())
   );
 });
@@ -169,6 +180,12 @@ self.addEventListener('fetch', (event) => {
   // ── Google Fonts: stale-while-revalidate ───────────────────────────────────
   if (isFontRequest(url)) {
     event.respondWith(staleWhileRevalidate(request, FONT_CACHE));
+    return;
+  }
+
+  // ── Hashed build assets are immutable: cache-first (instant + works offline) ─
+  if (url.origin === self.location.origin && url.pathname.startsWith('/assets/')) {
+    event.respondWith(cacheFirst(request, SHELL_CACHE));
     return;
   }
 
